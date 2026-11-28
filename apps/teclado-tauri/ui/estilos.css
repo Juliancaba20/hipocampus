@@ -1,9 +1,11 @@
 /* Teclado Científico: los colores de cada tema los pone app.js como variables (--fondo, --barra...). */
 :root {
-  /* Espacio transparente alrededor del teclado, para la sombra. Arriba es 0: así puede quedar
-     pegado al borde superior de la pantalla (app.js lee estos valores). */
-  --m-izq: 14px; --m-der: 14px; --m-sup: 0px; --m-inf: 24px;
+  /* Espacio transparente alrededor del teclado: 0 a propósito. En Windows la parte transparente de la
+     ventana también recibe los clics, así que cualquier margen "tapaba" el programa de atrás (por
+     ejemplo, un resumen abierto). La ventana mide exactamente lo mismo que el teclado (app.js lee estos valores). */
+  --m-izq: 0px; --m-der: 0px; --m-sup: 0px; --m-inf: 0px;
   --gap: 3px;
+  --cols: 10;   /* columnas de teclas; app.js lo toma de DATOS.columnas */
   --radio: 14px;
   --alpha: 0.96;
   --ancho: 35px; --alto: 28px; --letra: 12px;
@@ -34,12 +36,11 @@ button:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
   --hover-a: color-mix(in srgb, var(--hover) var(--fa), transparent);
   --reciente-a: color-mix(in srgb, var(--reciente) var(--fa), transparent);
   position: absolute; left: var(--m-izq); top: var(--m-sup);
-  /* ancho fijo (9 teclas + márgenes + borde): no cambia entre teclas, recientes y configuración */
-  width: calc(9 * var(--ancho) + 8 * var(--gap) + 14px);
+  /* ancho fijo (una fila de teclas + márgenes + borde): no cambia entre teclas, recientes y configuración */
+  width: calc(var(--cols) * var(--ancho) + (var(--cols) - 1) * var(--gap) + 14px);
   background: var(--fondo-a); border: 1px solid color-mix(in srgb, var(--hover) var(--fa), transparent);
   border-radius: var(--radio); overflow: hidden;
-  /* sombra hacia abajo y a los costados; casi nada hacia arriba (el margen de arriba es 0) */
-  box-shadow: 0 10px 18px -6px rgba(0, 0, 0, .45), 0 2px 3px rgba(0, 0, 0, .25);
+  /* sin sombra exterior: necesitaría un margen transparente que bloquea los clics (ver --m-izq) */
 }
 #ventana.oculta { visibility: hidden; }
 
@@ -55,6 +56,10 @@ button:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 }
 #pestanas button:hover { color: var(--texto); background: color-mix(in srgb, var(--hover) 55%, transparent); }
 #pestanas button[aria-selected="true"] { color: var(--acento); }
+/* arrastrar una pestaña para cambiarla de lugar */
+#pestanas.reordenando #indicador { opacity: 0; }
+#pestanas.reordenando button { cursor: grabbing; transition: transform 140ms cubic-bezier(.2, .8, .3, 1), color var(--suave), background var(--suave); }
+#pestanas button.arrastrando { z-index: 5; transition: none !important; color: var(--texto); background: var(--hover-a); box-shadow: 0 3px 8px rgba(0, 0, 0, .4); }
 #indicador {
   position: absolute; left: 0; bottom: -2px; height: 2px; width: 0; border-radius: 2px;
   background: var(--acento); transform: translateX(0);
@@ -74,9 +79,9 @@ button:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 
 /* ---- recientes y teclas ---- */
 #contenido { padding: 6px 6px 3px; }
-#recientes { display: grid; grid-template-columns: repeat(9, var(--ancho)); gap: var(--gap); margin-bottom: 6px;
+#recientes { display: grid; grid-template-columns: repeat(var(--cols), var(--ancho)); gap: var(--gap); margin-bottom: 6px;
   padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--hover) 70%, transparent); }
-#cuadricula { display: grid; grid-template-columns: repeat(9, var(--ancho)); grid-auto-rows: var(--alto);
+#cuadricula { display: grid; grid-template-columns: repeat(var(--cols), var(--ancho)); grid-auto-rows: var(--alto);
   gap: var(--gap); padding-bottom: 3px; min-height: calc(3 * var(--alto) + 3 * var(--gap)); align-content: start; }
 
 .tecla {
@@ -92,6 +97,14 @@ button:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 .reciente { background: var(--reciente-a); }
 .reciente:hover { background: var(--hover-a); }
 .reciente.vacia { background: transparent; border: 1px dashed color-mix(in srgb, var(--hover) 80%, transparent); pointer-events: none; }
+/* ---- favoritos: clic derecho agrega o quita; se reordenan arrastrando ---- */
+#cuadricula.favoritos .tecla { cursor: grab; }
+#cuadricula.reordenando, #cuadricula.reordenando .tecla { cursor: grabbing; }
+#cuadricula.reordenando .tecla { transition: background 110ms, transform 140ms cubic-bezier(.2, .8, .3, 1); }
+.tecla.arrastrando { z-index: 5; transition: none !important; background: var(--hover-a); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.vacio-fav { grid-column: 1 / -1; grid-row: 1 / span 3; display: grid; place-items: center; text-align: center;
+  padding: 0 18px; font-size: 12px; line-height: 1.45; color: var(--asa); pointer-events: none; }
+.vacio-fav[hidden] { display: none; }
 body.compacto #cuadricula { display: none; }
 body.compacto #recientes { margin-bottom: 0; padding-bottom: 3px; border-bottom: 0; }
 
