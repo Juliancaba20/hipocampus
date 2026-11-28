@@ -1,6 +1,6 @@
 [package]
 name = "teclado-cientifico"
-version = "2.0.0"
+version = "2.1.0"
 description = "Teclado Científico: letras griegas y símbolos para escribir en cualquier programa"
 edition = "2021"
 publish = false
