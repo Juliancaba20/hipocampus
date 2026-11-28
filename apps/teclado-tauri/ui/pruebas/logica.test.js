@@ -5,8 +5,11 @@ const L = require('../logica.js');
 
 test('los datos coinciden con la versión de Python', () => {
   assert.deepEqual(Object.keys(D.paginas), ['α', 'Α', '±', 'H₂', '∫']);
-  assert.equal(D.columnas, 9);
-  assert.equal(D.maxRecientes, 9);
+  assert.equal(D.columnas, 10);       // 2.1: 10 columnas (en Python 1.8 eran 9)
+  assert.equal(D.maxRecientes, 10);
+  assert.equal(D.maxFavoritos, 3 * D.columnas);
+  assert.equal(D.paginaFavoritos, '★');
+  assert.ok(!(D.paginaFavoritos in D.paginas));
   assert.equal(Object.keys(D.temas).length, 6);
   for (const t of Object.values(D.temas)) {
     for (const c of ['fondo', 'barra', 'boton', 'hover', 'texto', 'acento', 'cerrar', 'reciente', 'nombre', 'asa']) {
@@ -28,21 +31,21 @@ test('transparencia: límites y valores raros', () => {
   assert.equal(L.limitarAlpha(undefined, D), D.alphaPredeterminada);
 });
 
-test('recientes: sin repetidos, el último primero y tope de 9', () => {
+test('recientes: sin repetidos, el último primero y tope de 10', () => {
   let r = [];
-  for (const s of 'αβγδεζηθικλ') r = L.agregarReciente(r, s, D);
-  assert.equal(r.length, 9);
-  assert.equal(r[0], 'λ');
+  for (const s of 'αβγδεζηθικλμ') r = L.agregarReciente(r, s, D);
+  assert.equal(r.length, 10);
+  assert.equal(r[0], 'μ');
   r = L.agregarReciente(r, 'ε', D);
   assert.equal(r[0], 'ε');
   assert.equal(r.filter((s) => s === 'ε').length, 1);
-  assert.equal(r.length, 9);
+  assert.equal(r.length, 10);
 });
 
 test('recientes guardados: se descartan los inválidos y repetidos', () => {
   assert.deepEqual(L.normalizarRecientes(['α', 'zz', 'α', 5, '²', null], D), ['α', '²']);
   assert.deepEqual(L.normalizarRecientes('no es lista', D), []);
-  assert.equal(L.normalizarRecientes(Array(30).fill('α').map((_, i) => 'αβγδεζηθικλμνξ'[i % 14]), D).length, 9);
+  assert.equal(L.normalizarRecientes(Array(30).fill('α').map((_, i) => 'αβγδεζηθικλμνξ'[i % 14]), D).length, 10);
 });
 
 test('configuración vacía o dañada da valores predeterminados', () => {
@@ -65,7 +68,8 @@ test('configuración de Python 1.x se aprovecha', () => {
     compacto: true, buscar_actualizaciones: false, tema: 'Claro', tamano: 'Grande', alpha: 0.8,
     nombres: false, arriba: false, atajo: 'ctrl+shift+k' }, D);
   assert.deepEqual(c, { tema: 'Claro', tamano: 'Grande', alpha: 0.8, nombres: false, arriba: false,
-    compacto: true, pagina: '∫', recientes: ['α', '∫'], atajo: 'ctrl+shift+k', x: 840, y: 120 });
+    compacto: true, pagina: '∫', recientes: ['α', '∫'], favoritos: [],
+    pestanas: [...Object.keys(D.paginas), D.paginaFavoritos], atajo: 'ctrl+shift+k', x: 840, y: 120 });
 });
 
 test('valores de tipo equivocado se ignoran uno por uno', () => {
@@ -78,6 +82,67 @@ test('valores de tipo equivocado se ignoran uno por uno', () => {
   assert.equal(c.pagina, 'α');
   assert.equal(c.x, null);
   assert.equal(c.y, null);
+});
+
+test('favoritos guardados: se descartan los inválidos y repetidos, con tope de 30', () => {
+  assert.deepEqual(L.normalizarFavoritos(['α', 'zz', 'α', 5, '²', null, '★'], D), ['α', '²']);
+  assert.deepEqual(L.normalizarFavoritos('no es lista', D), []);
+  assert.deepEqual(L.normalizarFavoritos(undefined, D), []);
+  const muchos = [...L.simbolosValidos(D)];
+  assert.ok(muchos.length > 30);
+  assert.equal(L.normalizarFavoritos(muchos, D).length, 30);
+});
+
+test('favoritos: clic derecho agrega al final, vuelve a quitar y avisa si está lleno', () => {
+  let r = L.alternarFavorito([], 'π', D);
+  assert.deepEqual(r, { lista: ['π'], accion: 'agregado' });
+  r = L.alternarFavorito(r.lista, 'Σ', D);
+  assert.deepEqual(r.lista, ['π', 'Σ']);
+  r = L.alternarFavorito(r.lista, 'π', D);
+  assert.deepEqual(r, { lista: ['Σ'], accion: 'quitado' });
+  const llena = [...L.simbolosValidos(D)].slice(0, 30);
+  const x = L.alternarFavorito(llena, [...L.simbolosValidos(D)][40], D);
+  assert.equal(x.accion, 'lleno');
+  assert.deepEqual(x.lista, llena);
+  assert.equal(L.alternarFavorito(llena, llena[3], D).accion, 'quitado');   // estando llena, quitar sí se puede
+});
+
+test('favoritos: reordenar mueve uno y corre los demás', () => {
+  const base = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(L.moverElemento(base, 0, 3), ['b', 'c', 'd', 'a', 'e']);
+  assert.deepEqual(L.moverElemento(base, 4, 1), ['a', 'e', 'b', 'c', 'd']);
+  assert.deepEqual(L.moverElemento(base, 2, 2), base);
+  assert.deepEqual(L.moverElemento(base, -1, 2), base);
+  assert.deepEqual(L.moverElemento(base, 1, 9), base);
+  assert.deepEqual(L.moverElemento(base, 'x', 1), base);
+  assert.notEqual(L.moverElemento(base, 2, 2), base);   // siempre devuelve una copia
+  assert.deepEqual(base, ['a', 'b', 'c', 'd', 'e']);    // y no toca la original
+});
+
+test('configuración: la pestaña de favoritos es una página válida y los favoritos se conservan', () => {
+  const c = L.normalizarConfig({ pagina: '★', favoritos: ['α', 'zz', '∫', 'α'] }, D);
+  assert.equal(c.pagina, '★');
+  assert.deepEqual(c.favoritos, ['α', '∫']);
+  assert.deepEqual(L.normalizarConfig({}, D).favoritos, []);
+});
+
+test('orden de pestañas: se conserva el guardado, se descartan inválidas y se completan las que faltan', () => {
+  const todas = [...Object.keys(D.paginas), D.paginaFavoritos];
+  assert.deepEqual(L.normalizarOrdenPestanas(undefined, D), todas);
+  assert.deepEqual(L.normalizarOrdenPestanas('no es lista', D), todas);
+  const invertido = [...todas].reverse();
+  assert.deepEqual(L.normalizarOrdenPestanas(invertido, D), invertido);
+  const parcial = L.normalizarOrdenPestanas(['★', '∫', 'zz', '∫', 7], D);
+  assert.deepEqual(parcial.slice(0, 2), ['★', '∫']);
+  assert.equal(parcial.length, todas.length);
+  assert.deepEqual([...parcial].sort(), [...todas].sort());   // están todas, una sola vez
+});
+
+test('configuración: el orden de las pestañas se conserva, incluida ★', () => {
+  const todas = [...Object.keys(D.paginas), D.paginaFavoritos];
+  const orden = ['★', ...todas.filter((p) => p !== '★')];
+  assert.deepEqual(L.normalizarConfig({ pestanas: orden }, D).pestanas, orden);
+  assert.deepEqual(L.normalizarConfig({}, D).pestanas, todas);
 });
 
 test('texto del atajo', () => {

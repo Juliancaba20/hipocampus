@@ -10,16 +10,25 @@ set -u
 ESPERA="${ESPERA:-12}"
 export XDG_CONFIG_HOME="$(mktemp -d)"
 export GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+export RUST_BACKTRACE=1
 LOG="$XDG_CONFIG_HOME/TecladoCientifico/diagnostico.log"
+# Todo lo que el programa escriba en pantalla (errores de GTK, WebKit o del propio programa) se guarda
+# aquí y se muestra si el arranque falla: antes se descartaba y el motivo real del cierre quedaba oculto.
+export SALIDA="$XDG_CONFIG_HOME/salida-del-programa.txt"
+mostrar_salida() {
+  echo "--- salida del programa (últimas 80 líneas):"
+  tail -n 80 "$SALIDA" 2>/dev/null || echo "(vacía)"
+}
 
 interno="$(mktemp)"
 cat > "$interno" <<'EOS'
 #!/bin/bash
-"$@" > /dev/null 2>&1 &
+"$@" > "$SALIDA" 2>&1 &
 pid=$!
 sleep "$ESPERA"
 if ! kill -0 "$pid" 2>/dev/null; then
-  echo "El programa terminó antes de tiempo: falló el arranque."
+  wait "$pid"
+  echo "El programa terminó antes de tiempo: falló el arranque (código de salida: $?)."
   exit 1
 fi
 kill "$pid"
@@ -33,15 +42,20 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- "$interno" "$@"
 resultado=$?
 echo "--- diagnostico.log:"
 cat "$LOG" 2>/dev/null || echo "(no se creó)"
-[ "$resultado" -eq 0 ] || exit 1
+if [ "$resultado" -ne 0 ]; then
+  mostrar_salida
+  exit 1
+fi
 if ! grep -q "animaciones:" "$LOG" 2>/dev/null; then
   echo "La ventana abrió pero la interfaz no llegó a cargar."
+  mostrar_salida
   exit 1
 fi
 otros="$(grep "^\[interfaz\]" "$LOG" | grep -v "animaciones:" || true)"
 if [ -n "$otros" ]; then
   echo "La interfaz informó errores:"
   echo "$otros"
+  mostrar_salida
   exit 1
 fi
 echo "Arranque correcto: la interfaz cargó sin errores."

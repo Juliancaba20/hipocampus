@@ -4,7 +4,7 @@ Versión de prueba del teclado con otro motor (Tauri: Rust y la ventana web del 
 
 ## Qué cambia respecto del teclado de Python
 
-- Mismo contenido: los símbolos, los nombres, los 6 temas y los tamaños se **generan a partir del programa de Python** (`tools/generar_datos.py`), no se copian a mano.
+- Mismo contenido: los símbolos, los nombres y los 6 temas se **generan a partir del programa de Python** (`tools/generar_datos.py`), no se copian a mano. Desde la 2.1 el generador fija por su cuenta las columnas y el ancho de las teclas (constantes `COLUMNAS_2` y `ANCHOS_2` del propio script), porque la versión de Python 1.8 queda congelada con 9 columnas.
 - Misma configuración: usa el mismo archivo (`%APPDATA%\TecladoCientifico\config.json`) y las mismas claves; al abrirlo por primera vez conserva posición, color, tamaño, transparencia, recientes y atajo.
 - Aspecto nuevo: bordes redondeados y sombra reales, íconos nítidos, transparencia por píxel. Respeta «reducir animaciones» del sistema.
 - Animaciones (no bloquean ni se interrumpen): destello y pequeño rebote al tocar una tecla, entrada en cascada al cambiar de pestaña, recientes que se deslizan y barrido de color de izquierda a derecha (0,38 s) al cambiar de tema. El barrido corre sobre una copia de la pantalla que no recibe clics: el teclado de abajo ya está en el color nuevo y se puede usar enseguida; si se elige otro color a mitad de camino, el que corre termina y luego se hace el último.
@@ -16,6 +16,17 @@ Versión de prueba del teclado con otro motor (Tauri: Rust y la ventana web del 
 - Escritura: Rust envía el símbolo como texto Unicode (`SendInput` en Windows). Si no se puede, lo copia al portapapeles y avisa.
 - Atajo global (`Ctrl+Alt+G` por defecto), instancia única, inicio automático con el sistema (interruptor en ⚙; al iniciar el sistema se abre con `--inicio` y, si ya hay otra copia, no molesta).
 - Los errores de la pantalla se anotan en `diagnostico.log`, junto a `config.json`.
+
+## Novedades de la 2.1
+
+- **Pestaña «★ Favoritos»:** cada persona arma la suya. Clic derecho sobre cualquier símbolo (de una pestaña o de recientes) lo agrega; clic derecho sobre un favorito lo quita. Se reordenan arrastrando (un movimiento de menos de 6 px sigue siendo un clic y escribe el símbolo). Hasta 30 símbolos: tres filas completas, así el alto no cambia. Se guardan en la clave `favoritos` de `config.json` (la versión de Python la ignora sin tocarla), de modo que duran al cerrar el programa y al apagar la PC. «Valores originales» no los borra.
+- **Más ancho, mismo alto:** 10 columnas en lugar de 9 y teclas algo más anchas (Pequeño 37, Normal 39 y Grande 44 px; el alto de cada tamaño no cambia). La ventana mide 411, 431 y 481 px. Así entran en la barra superior los nombres de los símbolos aun con la sexta pestaña. Con 10 columnas la pestaña H₂ queda en tres filas limpias (subíndices, superíndices y operadores).
+- **Recientes:** ahora son 10 (una fila completa).
+- **Pestañas reordenables:** se arrastran por la barra superior para cambiar su orden, incluida «★». El orden se guarda en la clave `pestanas` de `config.json` y se conserva al cerrar el programa. Solo cambia el lugar de las pestañas: los símbolos de cada una quedan fijos, salvo los de «★ Favoritos». «Valores originales» no restablece el orden de las pestañas.
+- **Sin zona invisible que bloquee clics:** en la 2.0 la ventana era 28 px más ancha y 24 px más alta que el teclado (un margen transparente que solo servía para la sombra). En Windows esa parte transparente también recibe los clics, por lo que impedía hacer clic en el programa de atrás (por ejemplo, un resumen) cerca de los bordes. Ahora la ventana mide exactamente lo mismo que el teclado; a cambio se quitó la sombra exterior. Solo quedan sin efecto los 4 rincones redondeados, de unos pocos píxeles.
+- Si al cambiar el tamaño de las teclas el teclado queda con una parte fuera de la pantalla, se lo acomoda solo.
+
+Para probar a mano: (1) agregar tres símbolos con clic derecho desde pestañas distintas; (2) cerrar el programa, abrirlo y verificar que siguen en ★; (3) arrastrar uno a otro lugar y verificar que no escribe nada en el otro programa; (4) llenar 30 y comprobar el aviso al intentar el 31; (5) pasar por Pequeño, Normal y Grande con el teclado cerca del borde derecho de la pantalla; (6) arrastrar una pestaña a otro lugar (también «★» a la primera posición), cerrar y abrir el programa y verificar que el orden se conserva, que no cambió de pestaña al soltar y que los símbolos de las pestañas fijas no se mueven; (7) con un resumen abierto detrás, hacer clic pegado al borde izquierdo, derecho e inferior del teclado y verificar que el clic llega al resumen.
 
 ## Cómo obtener los archivos para probarlo
 
