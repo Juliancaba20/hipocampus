@@ -1,5 +1,6 @@
 //! Teclado Científico (versión Tauri): ventana flotante que no roba el foco y escribe
 //! letras griegas y símbolos en el programa que se esté usando.
+mod actualizacion;
 mod atajo;
 mod config;
 mod inicio;
@@ -26,6 +27,14 @@ const ARGUMENTO_INICIO: &str = "--inicio";
 struct EstadoAtajo {
     registrado: Option<Shortcut>,
     error: Option<String>,
+}
+
+/// Versión nueva encontrada (se guarda aquí, y no se confía en lo que mande la interfaz) y si ya se
+/// está descargando.
+#[derive(Default)]
+struct EstadoActualizacion {
+    info: Mutex<Option<actualizacion::Info>>,
+    ocupado: AtomicBool,
 }
 
 /// ¿Se pudo crear el ícono de la bandeja? Si no, el botón «–» minimiza en lugar de ocultar.
@@ -107,12 +116,12 @@ fn registrar_al_arrancar(app: &AppHandle, texto: String) {
     });
 }
 
-/// Elimina la copia anterior que deja el actualizador de la versión de Python («.old»).
-fn borrar_restos_de_actualizacion() {
-    if let Ok(exe) = std::env::current_exe() {
-        let mut viejo = exe.into_os_string();
-        viejo.push(".old");
-        let _ = std::fs::remove_file(viejo);
+/// Elimina la copia anterior que deja el actualizador («.old»), sea el de la versión de Python o el de
+/// esta. Devuelve true si ya no hay restos (si el programa viejo sigue cerrándose, se reintenta).
+fn borrar_restos_de_actualizacion() -> bool {
+    match actualizacion::ruta_instalada().or_else(|| std::env::current_exe().ok()) {
+        Some(ruta) => actualizacion::borrar_restos(&ruta),
+        None => true,
     }
 }
 
@@ -151,6 +160,62 @@ fn estado_inicial(estado: State<Mutex<EstadoAtajo>>, bandeja: State<Bandeja>) ->
         atajo_error: estado.lock().ok().and_then(|e| e.error.clone()),
         inicio_automatico: inicio::activo(),
         bandeja: bandeja.0.load(Ordering::Relaxed),
+    }
+}
+
+/// Pregunta a GitHub si hay una versión nueva del teclado (en segundo plano: no demora la ventana).
+#[tauri::command]
+async fn buscar_actualizacion(estado: State<'_, EstadoActualizacion>) -> Result<Option<actualizacion::Info>, String> {
+    let hallada = tauri::async_runtime::spawn_blocking(|| actualizacion::consultar(env!("CARGO_PKG_VERSION")))
+        .await
+        .map_err(|e| e.to_string())??;
+    if let Ok(mut guardada) = estado.info.lock() {
+        *guardada = hallada.clone();
+    }
+    Ok(hallada)
+}
+
+/// Descarga la versión nueva, reemplaza el programa y lo vuelve a abrir. Devuelve:
+/// «reiniciando» (el programa se cierra y abre el nuevo), «actualizado» (quedó reemplazado pero no pudo
+/// abrirse solo), «navegador» (se abrió la página de descarga) o «ocupado» (ya hay una descarga en curso).
+/// Con `solo_pagina` abre la página en lugar de actualizar (se usa tras un intento fallido).
+#[tauri::command]
+async fn instalar_actualizacion(
+    app: AppHandle,
+    estado: State<'_, EstadoActualizacion>,
+    solo_pagina: bool,
+) -> Result<String, String> {
+    let info = {
+        let guardada = estado.info.lock().map_err(|e| e.to_string())?;
+        guardada.clone().ok_or("no hay una versión nueva")?
+    };
+    if solo_pagina || !actualizacion::puede_autoactualizar() {
+        actualizacion::abrir_en_navegador(&info.pagina)?;
+        return Ok("navegador".into());
+    }
+    if estado.ocupado.swap(true, Ordering::SeqCst) {
+        return Ok("ocupado".into());
+    }
+    let resultado =
+        tauri::async_runtime::spawn_blocking(move || actualizacion::instalar(&info, env!("CARGO_PKG_VERSION")))
+            .await
+            .map_err(|e| e.to_string());
+    let ruta = match resultado {
+        Ok(Ok(ruta)) => ruta,
+        Ok(Err(error)) | Err(error) => {
+            estado.ocupado.store(false, Ordering::SeqCst);
+            return Err(error);
+        }
+    };
+    match actualizacion::relanzar(&ruta) {
+        Ok(()) => {
+            app.exit(0);
+            Ok("reiniciando".into())
+        }
+        Err(_) => {
+            estado.ocupado.store(false, Ordering::SeqCst);
+            Ok("actualizado".into())
+        }
     }
 }
 
@@ -235,6 +300,7 @@ pub fn run() {
         )
         .manage(Mutex::new(EstadoAtajo::default()))
         .manage(Bandeja::default())
+        .manage(EstadoActualizacion::default())
         .setup(|app| {
             let guardado = config::leer(&config::ruta_config());
             let texto = guardado
@@ -256,10 +322,14 @@ pub fn run() {
                 app.state::<Bandeja>().0.store(true, Ordering::Relaxed);
             }
 
-            // Tras actualizar desde la versión de Python queda su copia vieja («.old»).
+            // Tras actualizar queda la copia vieja («.old»): se borra cuando deja de estar en uso.
             std::thread::spawn(|| {
-                std::thread::sleep(Duration::from_secs(10));
-                borrar_restos_de_actualizacion();
+                for _ in 0..4 {
+                    std::thread::sleep(Duration::from_secs(10));
+                    if borrar_restos_de_actualizacion() {
+                        break;
+                    }
+                }
             });
             Ok(())
         })
@@ -271,7 +341,9 @@ pub fn run() {
             cambiar_atajo,
             registrar_error,
             ocultar,
-            inicio_cambiar
+            inicio_cambiar,
+            buscar_actualizacion,
+            instalar_actualizacion
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar el Teclado Científico");

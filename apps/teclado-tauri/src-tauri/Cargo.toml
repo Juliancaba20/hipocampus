@@ -1,6 +1,6 @@
 [package]
 name = "teclado-cientifico"
-version = "2.0.0"
+version = "2.1.0"
 description = "Teclado Científico: letras griegas y símbolos para escribir en cualquier programa"
 edition = "2021"
 publish = false
@@ -21,6 +21,11 @@ tauri-plugin-global-shortcut = "2"
 auto-launch = "0.6"
 tauri-plugin-clipboard-manager = "2"
 enigo = "0.6"
+# Actualización automática (src/actualizacion.rs): consulta a GitHub, descarga y comprueba el archivo.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 # Para quitar el teclado de la lista de Alt+Tab (estilo «ventana de herramientas»).

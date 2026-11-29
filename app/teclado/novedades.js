@@ -21,6 +21,35 @@
 //   Las secciones son libres: puede usar solo «Novedades», o agregar otras. Cada texto va en una oración.
 
 export const NOTAS_TECLADO = [
+  // ── Notas de la versión 2.1 ─────────────────────────────────────────────────────────────────
+  // Ya están escritas. Cuando publique la 2.1, BORRE las marcas «//» de las líneas de abajo (hasta el
+  // cierre «},») para que aparezcan en la web junto con la nueva descarga. No las active antes.
+  //
+  // {
+  //   version: '2.1',
+  //   fecha: 'Diciembre de 2026',
+  //   titulo: 'Sus símbolos favoritos, siempre a mano',
+  //   resumen: 'Una pestaña propia donde usted elige y ordena los símbolos que más usa, y un teclado más ancho que muestra completos los nombres de cada símbolo.',
+  //   secciones: [
+  //     {
+  //       titulo: 'Novedades',
+  //       items: [
+  //         'Pestaña «★ Favoritos»: haga clic derecho sobre cualquier símbolo para agregarlo (o quitarlo) y arrástrelos para ordenarlos como prefiera. Caben hasta 30 y se conservan al cerrar el programa y al apagar la computadora.',
+  //       ],
+  //     },
+  //     {
+  //       titulo: 'Mejoras',
+  //       items: [
+  //         'Actualización automática, como en las versiones anteriores: cuando haya una versión nueva aparece un botón ↑ en la barra y, con un clic, el teclado se descarga, se reemplaza y se vuelve a abrir. A quien tenga la 2.0 le basta con instalar esta versión una vez. Se puede desactivar en config.json.',
+  //         'Pestañas a su gusto: arrastre cualquier pestaña, incluida «★», para ponerla en el lugar que prefiera. El orden se conserva al cerrar el programa.',
+  //         'Teclado más ancho, con el mismo alto en los tres tamaños: los nombres de los símbolos ya no se cortan.',
+  //         'Ya no hay una franja invisible alrededor del teclado que impedía hacer clic en el documento de atrás cerca de sus bordes. A cambio, se quitó la sombra exterior.',
+  //         'Diez columnas: la pestaña H₂ muestra los subíndices, los superíndices y los operadores en filas separadas, y los símbolos recientes pasan a ser diez.',
+  //         'Si al cambiar el tamaño de las teclas el teclado queda con una parte fuera de la pantalla, vuelve solo adentro.',
+  //       ],
+  //     },
+  //   ],
+  // },
   // ── Notas de la versión 2.0 ─────────────────────────────────────────────────────────────────
   // Ya están escritas. Cuando publique la 2.0, BORRE las marcas «//» de las líneas de abajo (hasta el
   // cierre «},») para que aparezcan en la web junto con la nueva descarga. No las active antes: la

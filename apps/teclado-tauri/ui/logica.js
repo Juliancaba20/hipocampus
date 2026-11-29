@@ -27,6 +27,48 @@
     return salida.slice(0, datos.maxRecientes);
   }
 
+  // Favoritos: solo símbolos que existen, sin repetidos y como máximo `maxFavoritos` (3 filas).
+  function normalizarFavoritos(lista, datos) {
+    if (!Array.isArray(lista)) return [];
+    const validos = simbolosValidos(datos);
+    const salida = [];
+    for (const s of lista) {
+      if (typeof s === 'string' && validos.has(s) && !salida.includes(s)) salida.push(s);
+    }
+    return salida.slice(0, datos.maxFavoritos);
+  }
+
+  // Clic derecho sobre un símbolo: lo agrega al final de favoritos o, si ya estaba, lo quita.
+  // Devuelve {lista, accion} con accion = 'agregado' | 'quitado' | 'lleno' (sin cambios).
+  function alternarFavorito(lista, simbolo, datos) {
+    if (lista.includes(simbolo)) return { lista: lista.filter((s) => s !== simbolo), accion: 'quitado' };
+    if (lista.length >= datos.maxFavoritos) return { lista, accion: 'lleno' };
+    return { lista: [...lista, simbolo], accion: 'agregado' };
+  }
+
+  // Mueve un elemento de la posición `desde` a la posición `hasta` (los demás se corren). Sirve para
+  // reordenar tanto los favoritos como las pestañas.
+  function moverElemento(lista, desde, hasta) {
+    const ok = (i) => Number.isInteger(i) && i >= 0 && i < lista.length;
+    if (!ok(desde) || !ok(hasta) || desde === hasta) return lista.slice();
+    const copia = lista.slice();
+    const [simbolo] = copia.splice(desde, 1);
+    copia.splice(hasta, 0, simbolo);
+    return copia;
+  }
+
+  // Orden de las pestañas: primero el que la persona guardó (solo páginas que existen, sin repetidas) y,
+  // a continuación, las que falten en su orden original (por ejemplo, si una versión futura agrega una).
+  function normalizarOrdenPestanas(lista, datos) {
+    const todas = [...Object.keys(datos.paginas), datos.paginaFavoritos];
+    const salida = [];
+    if (Array.isArray(lista)) {
+      for (const p of lista) if (typeof p === 'string' && todas.includes(p) && !salida.includes(p)) salida.push(p);
+    }
+    for (const p of todas) if (!salida.includes(p)) salida.push(p);
+    return salida;
+  }
+
   // El último usado pasa al principio.
   function agregarReciente(lista, simbolo, datos) {
     return [simbolo, ...lista.filter((s) => s !== simbolo)].slice(0, datos.maxRecientes);
@@ -65,8 +107,11 @@
       nombres: typeof c.nombres === 'boolean' ? c.nombres : true,
       arriba: typeof c.arriba === 'boolean' ? c.arriba : true,
       compacto: typeof c.compacto === 'boolean' ? c.compacto : false,
-      pagina: c.pagina in datos.paginas ? c.pagina : Object.keys(datos.paginas)[0],
+      pagina: c.pagina in datos.paginas || c.pagina === datos.paginaFavoritos ? c.pagina : Object.keys(datos.paginas)[0],
       recientes: normalizarRecientes(c.recientes, datos),
+      favoritos: normalizarFavoritos(c.favoritos, datos),
+      pestanas: normalizarOrdenPestanas(c.pestanas, datos),
+      buscarActualizaciones: c.buscar_actualizaciones !== false,
       atajo: typeof c.atajo === 'string' && c.atajo ? c.atajo : datos.atajoPredeterminado,
       x: entero(c.x),
       y: entero(c.y),
@@ -112,7 +157,7 @@
     return pedir;
   }
 
-  const api = { limitarAlpha, normalizarRecientes, agregarReciente, textoAtajo, conPunto,
+  const api = { limitarAlpha, normalizarRecientes, agregarReciente, normalizarFavoritos, alternarFavorito, moverElemento, normalizarOrdenPestanas, textoAtajo, conPunto,
                 normalizarConfig, dentroDePantallas, ajustarADentro, crearCola, simbolosValidos, versionVisible };
   if (typeof module !== 'undefined') module.exports = api;
   else raiz.Logica = api;

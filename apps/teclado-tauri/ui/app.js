@@ -3,9 +3,9 @@
   'use strict';
 
   let VERSION = '';  // la informa el programa (Rust), que la toma de Cargo.toml: un solo lugar
-  // Espacio transparente alrededor del teclado (sombra). Se lee de estilos.css para tener un solo valor.
+  // Espacio transparente alrededor del teclado (hoy 0: ver estilos.css). Se lee de allí para tener un solo valor.
   const px = (nombre) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(nombre)) || 0;
-  let M = { izq: 14, der: 14, sup: 0, inf: 24 };
+  let M = { izq: 0, der: 0, sup: 0, inf: 0 };
   const reducirMovimiento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const puedeAnimar = typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function' && !reducirMovimiento;
   const T = window.__TAURI__ || null;
@@ -13,6 +13,7 @@
   const ventana = T ? T.window.getCurrentWindow() : null;
   const D = DATOS;
   const L = Logica;
+  const FAV = D.paginaFavoritos;   // pestaña de favoritos («★»): no está en D.paginas, la arma el usuario
 
   // Los errores de la pantalla se anotan en diagnostico.log (junto a config.json).
   function informar(mensaje) { try { invocar('registrar_error', { mensaje: String(mensaje) }).catch(() => {}); } catch (_) {} }
@@ -24,7 +25,7 @@
   const el = {
     ventana: $('ventana'), pestanas: $('pestanas'), indicador: $('indicador'), nombre: $('nombre'),
     recientes: $('recientes'), cuadricula: $('cuadricula'), config: $('config'), aviso: $('aviso'),
-    compacto: $('b-compacto'), iconoCompacto: $('icono-compacto'),
+    compacto: $('b-compacto'), iconoCompacto: $('icono-compacto'), actualizar: $('b-actualizar'),
   };
 
   let estado = L.normalizarConfig({}, D);
@@ -32,6 +33,12 @@
   let temaVisible = null;  // tema que se está mostrando (puede ir detrás de estado.tema mientras corre un barrido)
   let enConfig = false;
   let escala = 1;
+  let colocada = false;    // ya se posicionó la ventana al arrancar (antes no se puede reacomodar)
+  let ultimoArrastre = 0;  // hora del último arrastre de un favorito (para no escribir al soltarlo)
+  let novedad = null;      // versión nueva encontrada en GitHub (datos que devuelve el programa)
+  let actualizando = false;
+  let abrirPagina = false; // tras un intento fallido, el siguiente clic abre la página de descarga
+  let temporizadorBusqueda = null;
   const teclas = [];       // botones de la cuadrícula (se reutilizan; nunca se vuelven a crear)
   const slots = [];        // botones de recientes
   const refs = {};         // controles del panel de configuración
@@ -64,7 +71,8 @@
       const cambios = {
         version: VERSION, pagina: estado.pagina, recientes: estado.recientes, compacto: estado.compacto,
         tema: estado.tema, tamano: estado.tamano, alpha: estado.alpha, nombres: estado.nombres,
-        arriba: estado.arriba, atajo: estado.atajo,
+        arriba: estado.arriba, atajo: estado.atajo, favoritos: estado.favoritos,
+        pestanas: estado.pestanas,
       };
       if (estado.x !== null && estado.y !== null) { cambios.x = estado.x; cambios.y = estado.y; }
       invocar('guardar_config', { cambios }).catch(() => {});
@@ -125,6 +133,7 @@
     raiz.style.setProperty('--ancho', m.ancho + 'px');
     raiz.style.setProperty('--alto', m.alto + 'px');
     raiz.style.setProperty('--letra', m.letra + 'px');
+    raiz.style.setProperty('--cols', String(D.columnas));
   }
   function aplicarAlpha() { raiz.style.setProperty('--alpha', String(estado.alpha)); }
 
@@ -181,12 +190,15 @@
   }
 
   function construirTeclas() {
-    const maximo = Math.max(...Object.values(D.paginas).map((p) => p.length));
+    const maximo = Math.max(D.maxFavoritos, ...Object.values(D.paginas).map((p) => p.length));
     for (let i = 0; i < maximo; i++) {
       const b = crear('button', { type: 'button', class: 'tecla', tabindex: '-1' });
       el.cuadricula.append(b);
       teclas.push(b);
     }
+    el.vacio = crear('p', { class: 'vacio-fav', hidden: '' },
+      'Todavía no hay favoritos. Haga clic derecho sobre cualquier símbolo para agregarlo aquí; después podrá reordenarlos arrastrándolos.');
+    el.cuadricula.append(el.vacio);
     for (let i = 0; i < D.maxRecientes; i++) {
       const b = crear('button', { type: 'button', class: 'tecla reciente vacia', tabindex: '-1' });
       el.recientes.append(b);
@@ -195,8 +207,11 @@
   }
 
   // Cambiar de pestaña o de recientes solo cambia el texto de botones que ya existen.
+  function listaDePagina(pagina) { return pagina === FAV ? estado.favoritos : D.paginas[pagina]; }
   function pintarPagina() {
-    const lista = D.paginas[estado.pagina];
+    const lista = listaDePagina(estado.pagina);
+    el.cuadricula.classList.toggle('favoritos', estado.pagina === FAV);
+    el.vacio.hidden = !(estado.pagina === FAV && lista.length === 0);
     teclas.forEach((b, i) => {
       if (i < lista.length) pintarTecla(b, lista[i]);
       else { b.hidden = true; b.dataset.simbolo = ''; }
@@ -222,13 +237,15 @@
   }
 
   function construirPestanas() {
-    for (const pagina of Object.keys(D.paginas)) {
+    for (const pagina of [...Object.keys(D.paginas), FAV]) {
       const b = crear('button', { type: 'button', role: 'tab', tabindex: '-1', 'data-pagina': pagina }, pagina);
+      if (pagina === FAV) { b.title = 'Favoritos'; b.setAttribute('aria-label', 'Favoritos'); }
       b.addEventListener('click', () => {
+        if (Date.now() - ultimoArrastre < 300) return;   // fue un arrastre para reordenar, no un clic
         if (estado.pagina === pagina) return;
         estado.pagina = pagina; pintarPagina(); entradaDePagina(); guardar();
       });
-      b.addEventListener('pointerenter', () => mostrarNombre(''));
+      b.addEventListener('pointerenter', () => mostrarNombre(pagina === FAV ? 'Favoritos' : ''));
       el.pestanas.append(b);
     }
   }
@@ -253,20 +270,221 @@
     }
   }
 
+  // Clic derecho sobre un símbolo: lo agrega a favoritos o, si ya estaba, lo quita.
+  function alternarFavorito(simbolo) {
+    const r = L.alternarFavorito(estado.favoritos, simbolo, D);
+    if (r.accion === 'lleno') {
+      avisar(`Favoritos está lleno (${D.maxFavoritos} símbolos). Quite alguno con clic derecho en la pestaña ${FAV}.`, 5);
+      return;
+    }
+    estado.favoritos = r.lista;
+    if (estado.pagina === FAV) pintarPagina();
+    guardar();
+    avisar(r.accion === 'agregado' ? `${simbolo} agregado a favoritos` : `${simbolo} quitado de favoritos`, 2.5);
+  }
+
   function engancharTeclas(contenedor) {
+    // En favoritos el arrastre reordena: el destello se hace al soltar (en el clic), no al apretar,
+    // para que no pise el movimiento de la tecla que se arrastra.
+    const reordenable = () => contenedor === el.cuadricula && estado.pagina === FAV;
     contenedor.addEventListener('pointerdown', (e) => {
       const b = e.target.closest('.tecla');
-      if (b && b.dataset.simbolo) pulso(b);
+      if (b && b.dataset.simbolo && !reordenable()) pulso(b);
     });
     contenedor.addEventListener('click', (e) => {
       const b = e.target.closest('.tecla');
-      if (b && b.dataset.simbolo) escribirSimbolo(b.dataset.simbolo);
+      if (!b || !b.dataset.simbolo) return;
+      if (Date.now() - ultimoArrastre < 300) return;   // fue un arrastre, no un clic
+      if (reordenable()) pulso(b);
+      escribirSimbolo(b.dataset.simbolo);
+    });
+    contenedor.addEventListener('contextmenu', (e) => {
+      const b = e.target.closest('.tecla');
+      if (b && b.dataset.simbolo) alternarFavorito(b.dataset.simbolo);
     });
     contenedor.addEventListener('pointerover', (e) => {
       const b = e.target.closest('.tecla');
       if (b) mostrarNombre(b.dataset.simbolo ? D.nombres[b.dataset.simbolo] : '');
     });
     contenedor.addEventListener('pointerleave', () => mostrarNombre(''));
+  }
+
+  // ---------- actualización automática ----------
+  // Igual que en las versiones 1.5 a 1.8: se consulta a GitHub al abrir y cada 6 horas. Si hay una versión
+  // nueva aparece el botón ↑ y, con un clic, se descarga, se reemplaza el programa y se vuelve a abrir.
+  // Se desactiva con "buscar_actualizaciones": false en config.json.
+  async function buscarActualizacion() {
+    clearTimeout(temporizadorBusqueda);
+    if (!T || !estado.buscarActualizaciones) return;
+    try {
+      const hallada = await invocar('buscar_actualizacion');
+      if (hallada && !novedad) {
+        novedad = hallada;
+        el.actualizar.hidden = false;
+        avisar(`Hay una versión nueva del teclado (${hallada.version}). Haga clic en ↑ para actualizar.`, 15);
+      }
+    } catch (e) { /* sin internet o GitHub no responde: se intenta más tarde, sin avisar */ }
+    if (!novedad) temporizadorBusqueda = setTimeout(buscarActualizacion, 6 * 3600 * 1000);
+  }
+
+  async function pulsarActualizar() {
+    if (!novedad || actualizando) return;
+    actualizando = true;
+    el.actualizar.classList.add('trabajando');
+    if (!abrirPagina) avisar(`Descargando la versión ${novedad.version}… no cierre el teclado.`, 300);
+    try {
+      const resultado = await invocar('instalar_actualizacion', { soloPagina: abrirPagina });
+      if (resultado === 'navegador') {
+        avisar('Se abrió la página de descarga de la versión nueva en su navegador.', 10);
+      } else if (resultado === 'reiniciando') {
+        avisar('Actualizado. Reiniciando el teclado…', 30);
+        return;   // el programa se cierra solo y se abre el nuevo
+      } else if (resultado === 'actualizado') {
+        el.actualizar.hidden = true;
+        avisar('El teclado se actualizó. Ciérrelo y vuelva a abrirlo para usar la versión nueva.', 20);
+      }
+    } catch (e) {
+      abrirPagina = true;
+      avisar('No se pudo actualizar automáticamente. Haga clic en ↑ para abrir la página de descarga.', 15);
+    }
+    actualizando = false;
+    el.actualizar.classList.remove('trabajando');
+  }
+
+  // ---------- reordenar las pestañas (arrastrando) ----------
+  // Solo cambia el orden de las pestañas de arriba; los símbolos de cada una quedan fijos (salvo los de
+  // ★ Favoritos, que se reordenan aparte). Un movimiento de menos de 6 px sigue siendo un clic.
+  function aplicarOrdenPestanas() {
+    const porPagina = new Map([...el.pestanas.querySelectorAll('button')].map((b) => [b.dataset.pagina, b]));
+    for (const p of estado.pestanas) el.pestanas.append(porPagina.get(p));
+  }
+
+  function engancharArrastrePestanas() {
+    let arr = null;
+    function indiceBajo(a, x) {
+      const izq = el.pestanas.getBoundingClientRect().left;
+      let mejor = 0, distancia = Infinity;
+      a.pos.forEach((p, i) => {
+        const d = Math.abs(x - izq - (p + a.ancho[i] / 2));
+        if (d < distancia) { distancia = d; mejor = i; }
+      });
+      return mejor;
+    }
+    function mostrar(a, x) {
+      const orden = L.moverElemento(a.lista.map((_, i) => i), a.desde, a.hasta);
+      let izq = a.pos[0];
+      for (const i of orden) {
+        if (i !== a.desde) a.lista[i].style.transform = `translateX(${izq - a.pos[i]}px)`;
+        izq += a.ancho[i] + a.hueco;
+      }
+      a.b.style.transform = `translateX(${x - a.x0}px)`;
+    }
+    function terminar(e, cancelar) {
+      if (!arr || (e && e.pointerId !== arr.id)) return;
+      const a = arr;
+      arr = null;
+      if (!a.activo) return;
+      ultimoArrastre = Date.now();
+      a.b.classList.remove('arrastrando');
+      el.pestanas.classList.remove('reordenando');
+      a.lista.forEach((b) => { b.style.transform = ''; });
+      if (!cancelar && a.hasta !== a.desde) {
+        estado.pestanas = L.moverElemento(estado.pestanas, a.desde, a.hasta);
+        aplicarOrdenPestanas();
+        moverIndicador();
+        guardar();
+      }
+    }
+    el.pestanas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const b = e.target.closest('button');
+      if (!b) return;
+      const lista = [...el.pestanas.querySelectorAll('button')];
+      const desde = lista.indexOf(b);
+      arr = {
+        b, lista, desde, hasta: desde, x0: e.clientX, activo: false, id: e.pointerId,
+        pos: lista.map((x) => x.offsetLeft), ancho: lista.map((x) => x.offsetWidth),
+        hueco: lista[1].offsetLeft - lista[0].offsetLeft - lista[0].offsetWidth,
+      };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!arr || e.pointerId !== arr.id) return;
+      if (!arr.activo) {
+        if (Math.abs(e.clientX - arr.x0) < 6) return;
+        arr.activo = true;
+        arr.b.classList.add('arrastrando');
+        el.pestanas.classList.add('reordenando');
+        try { arr.b.setPointerCapture(e.pointerId); } catch (_) { /* sin captura: sigue dentro de la ventana */ }
+      }
+      arr.hasta = indiceBajo(arr, e.clientX);
+      mostrar(arr, e.clientX);
+    });
+    window.addEventListener('pointerup', (e) => terminar(e, false));
+    window.addEventListener('pointercancel', (e) => terminar(e, true));
+  }
+
+  // ---------- reordenar favoritos (arrastrando) ----------
+  // Se apoya en eventos de puntero. Al arrastrar, la tecla sigue al puntero y las demás se corren
+  // para mostrar cómo quedará el orden; al soltar se guarda. Un movimiento de menos de 6 px sigue
+  // siendo un clic normal (escribe el símbolo).
+  function engancharArrastre() {
+    let arr = null;
+    const columnas = () => D.columnas;
+    function indiceBajo(x, y) {
+      const caja = el.cuadricula.getBoundingClientRect();
+      const pasoX = teclas[1].offsetLeft - teclas[0].offsetLeft;
+      const pasoY = teclas[columnas()].offsetTop - teclas[0].offsetTop;
+      const filas = Math.ceil(Math.max(estado.favoritos.length, 1) / columnas());
+      const c = Math.min(columnas() - 1, Math.max(0, Math.floor((x - caja.left) / pasoX)));
+      const f = Math.min(filas - 1, Math.max(0, Math.floor((y - caja.top) / pasoY)));
+      return Math.min(estado.favoritos.length - 1, f * columnas() + c);
+    }
+    function mostrar(a, x, y) {
+      const orden = L.moverElemento(estado.favoritos, a.desde, a.hasta);
+      teclas.forEach((b, i) => {
+        if (i >= estado.favoritos.length || i === a.desde) return;
+        const j = orden.indexOf(estado.favoritos[i]);
+        const dx = teclas[j].offsetLeft - b.offsetLeft, dy = teclas[j].offsetTop - b.offsetTop;
+        b.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : '';
+      });
+      a.b.style.transform = `translate(${x - a.x0}px, ${y - a.y0}px) scale(1.08)`;
+    }
+    function terminar(e, cancelar) {
+      if (!arr || (e && e.pointerId !== arr.id)) return;
+      const a = arr;
+      arr = null;
+      if (!a.activo) return;
+      ultimoArrastre = Date.now();
+      a.b.classList.remove('arrastrando');
+      el.cuadricula.classList.remove('reordenando');
+      teclas.forEach((b) => { b.style.transform = ''; });
+      if (!cancelar && a.hasta !== a.desde) {
+        estado.favoritos = L.moverElemento(estado.favoritos, a.desde, a.hasta);
+        pintarPagina();
+        guardar();
+      }
+    }
+    el.cuadricula.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || estado.pagina !== FAV) return;
+      const b = e.target.closest('.tecla');
+      if (!b || !b.dataset.simbolo) return;
+      const desde = teclas.indexOf(b);
+      arr = { b, desde, hasta: desde, x0: e.clientX, y0: e.clientY, activo: false, id: e.pointerId };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!arr || e.pointerId !== arr.id) return;
+      if (!arr.activo) {
+        if (Math.hypot(e.clientX - arr.x0, e.clientY - arr.y0) < 6) return;
+        arr.activo = true;
+        arr.b.classList.add('arrastrando');
+        el.cuadricula.classList.add('reordenando');
+        try { arr.b.setPointerCapture(e.pointerId); } catch (_) { /* sin captura: sigue dentro de la ventana */ }
+      }
+      arr.hasta = indiceBajo(e.clientX, e.clientY);
+      mostrar(arr, e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', (e) => terminar(e, false));
+    window.addEventListener('pointercancel', (e) => terminar(e, true));
   }
 
   // ---------- configuración ----------
@@ -385,7 +603,15 @@
     const clave = ancho + 'x' + alto;
     if (clave === ultimoTamano) return;
     ultimoTamano = clave;
-    ventana.setSize(new T.window.LogicalSize(ancho, alto)).catch(() => {});
+    ventana.setSize(new T.window.LogicalSize(ancho, alto)).then(reacomodar).catch(() => {});
+  }
+  // Si el teclado crece (otro tamaño de teclas) y queda con una parte fuera de la pantalla, se lo acomoda.
+  async function reacomodar() {
+    if (!colocada || estado.x === null || estado.y === null) return;
+    try {
+      const c = L.ajustarADentro(cajaVisible(estado.x, estado.y), await pantallas());
+      if (c.x !== estado.x || c.y !== estado.y) { estado.x = c.x; estado.y = c.y; await moverA(c.x, c.y); guardar(); }
+    } catch (_) { /* si no se puede consultar, se deja donde está */ }
   }
 
   // Pantallas disponibles (zona de trabajo: sin la barra de tareas), en píxeles físicos.
@@ -395,7 +621,7 @@
       return { x: z.position.x, y: z.position.y, ancho: z.size.width, alto: z.size.height };
     });
   }
-  // Rectángulo visible del teclado (sin el margen de la sombra), en píxeles físicos.
+  // Rectángulo visible del teclado (sin el margen transparente, si lo hubiera), en píxeles físicos.
   function cajaVisible(x, y) {
     const r = el.ventana.getBoundingClientRect();
     return { x, y, ancho: Math.round(r.width * escala), alto: Math.round(r.height * escala) };
@@ -417,6 +643,7 @@
       estado.x = Math.round(c.x); estado.y = Math.round(c.y);
     }
     if (estado.x !== null) await moverA(estado.x, estado.y);
+    colocada = true;
   }
 
   // Al soltar el teclado se lo acomoda dentro de la pantalla: puede quedar pegado a cualquier
@@ -445,6 +672,8 @@
     construirConfig();
     engancharTeclas(el.cuadricula);
     engancharTeclas(el.recientes);
+    engancharArrastre();
+    engancharArrastrePestanas();
 
     // Ningún botón toma el foco: así el programa que se está usando lo conserva.
     document.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
@@ -457,6 +686,7 @@
       invocar('ocultar').catch(() => {});
     });
     el.compacto.addEventListener('click', alternarCompacto);
+    el.actualizar.addEventListener('click', pulsarActualizar);
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && enConfig) alternarConfig(false); });
 
     if (T) {
@@ -480,6 +710,7 @@
     aplicarTema(); aplicarTamano(); aplicarAlpha();
     document.body.classList.toggle('compacto', estado.compacto);
     el.iconoCompacto.setAttribute('d', estado.compacto ? 'M4 6l4 4 4-4' : 'M4 10l4-4 4 4');
+    aplicarOrdenPestanas();
     pintarPagina(); pintarRecientes(); sincronizarConfig();
 
     if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 800))]);
@@ -496,6 +727,7 @@
     el.ventana.classList.remove('oculta');
     await new Promise((r) => setTimeout(r, 60));
     if (ventana) await ventana.show();
+    buscarActualizacion();   // en segundo plano: no demora la ventana
   }
 
   function avisarAtajo(motivo) {

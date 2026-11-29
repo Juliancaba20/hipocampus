@@ -91,7 +91,7 @@ export default function Teclado() {
       </div>
 
       <section className="src" style={{ paddingTop: '2rem' }}>
-        <p>El teclado funciona sin conexión a internet.</p>
+        <p>El teclado funciona sin conexión a internet. Solo se conecta a GitHub para buscar versiones nuevas, y eso se puede desactivar (con <code>"buscar_actualizaciones": false</code> en <code>config.json</code>).</p>
         <Link className="btn" href="/contacto">Informar un problema</Link>
       </section>
     </main>

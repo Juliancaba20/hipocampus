@@ -154,20 +154,37 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 build --bundles appimage
       - name: Preparar el archivo
         run: |
-          imagen=$(find apps/teclado-tauri/src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -n 1)
-          [ -n "$imagen" ] || { echo "No se generó el AppImage."; exit 1; }
+          carpeta=apps/teclado-tauri/src-tauri/target/release/bundle/appimage
+          echo "Contenido de $carpeta:"
+          ls -la "$carpeta"
+          # Tauri deja en esa carpeta, junto al programa, las herramientas con las que arma el AppImage
+          # (linuxdeploy y sus complementos, que también son archivos .AppImage). Hay que elegir solo el
+          # del teclado: antes se tomaba el primero que apareciera y a veces era una de esas herramientas.
+          mapfile -t candidatas < <(find "$carpeta" -type f -name '*.AppImage' ! -iname '*linuxdeploy*' ! -iname '*plugin*')
+          if [ "${#candidatas[@]}" -ne 1 ]; then
+            echo "Se esperaba exactamente un AppImage del teclado y se encontraron ${#candidatas[@]}:"
+            printf '  %s\n' "${candidatas[@]}"
+            exit 1
+          fi
+          imagen="${candidatas[0]}"
+          echo "AppImage elegido: $imagen"
           mkdir salida
           # El actualizador de la 1.x espera un .tar.gz con un archivo llamado TecladoCientifico.
           cp "$imagen" salida/TecladoCientifico
           chmod +x salida/TecladoCientifico
-      - name: Comprobar que el ejecutable tenga la versión de la etiqueta
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Comprobar que el ejecutable sea el teclado y tenga la versión correcta
+        # Corre siempre (antes solo al publicar): así una ejecución de prueba también detecta si se
+        # empaquetó un archivo equivocado, que no respondería a --version con el número del teclado.
         run: |
-          esperada=$(python3 apps/teclado-tauri/tools/fijar_version.py --leer "$GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            esperada=$(python3 apps/teclado-tauri/tools/fijar_version.py --leer "$GITHUB_REF_NAME")
+          else
+            esperada=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/teclado-tauri/src-tauri/Cargo.toml | head -n 1)
+          fi
           obtenida=$(salida/TecladoCientifico --appimage-extract-and-run --version | tail -n 1)
-          echo "Etiqueta: $esperada · ejecutable: $obtenida"
+          echo "Versión esperada: $esperada · ejecutable: $obtenida"
           if [ "$esperada" != "$obtenida" ]; then
-            echo "La versión del ejecutable no coincide con la etiqueta: no se publica."
+            echo "El ejecutable no es el teclado o su versión no coincide: no se publica."
             exit 1
           fi
       - name: Probar arranque (pantalla virtual)

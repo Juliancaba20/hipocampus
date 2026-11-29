@@ -7,5 +7,10 @@ fn main() {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // Tras actualizarse solo, el programa anterior todavía se está cerrando. Mientras siga abierto, esta
+    // copia se cerraría sola creyéndose una segunda instancia: se le da tiempo antes de arrancar.
+    if std::env::args().skip(1).any(|a| a == "--actualizado") {
+        std::thread::sleep(std::time::Duration::from_millis(3000));
+    }
     teclado_lib::run();
 }
